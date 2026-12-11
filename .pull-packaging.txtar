@@ -1,0 +1,17 @@
+-- config.json --
+{
+  "license": "GPL-3.0-only",
+  "targets": {
+    "cask": {},
+    "arch": {},
+    "nix": {},
+    "ebuild-binary": {
+      "category": "media-gfx"
+    },
+    "flatpak": {
+      "id": "io.github.arran4.Phonenumber"
+    }
+  }
+}
+-- adoption-blockers.txt --
+Discover drawphonecli and GUI application details from GoReleaser and local files; verify GUI binary and runtime, desktop entry, icon, AppStream metadata and Flatpak manifest/install. Select ARM variant without guessing; wire draft release and tap handover.

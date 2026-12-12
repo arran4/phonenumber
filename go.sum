@@ -28,10 +28,10 @@ github.com/ajstarks/svgo v0.0.0-20211024235047-1546f124cd8b h1:slYM766cy2nI3BwyR
 github.com/ajstarks/svgo v0.0.0-20211024235047-1546f124cd8b/go.mod h1:1KcenG0jGWcpt8ov532z81sp/kMMUG485J2InIOyADM=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
-github.com/arran4/go-pattern v0.0.6 h1:H+j9xBJbzsAFszT/extVzUaWv++ZW0BSeYh5DB7VqXk=
-github.com/arran4/go-pattern v0.0.6/go.mod h1:HvC2xj/XYjxkFH6WlX9yVvlXGJmj4QnE8+8aJRJLRqA=
-github.com/arran4/golang-wordwrap v0.0.10 h1:OciOyp9KxDtQFdZSqwy99pjpfZosBskM0U3DzTDQNGU=
-github.com/arran4/golang-wordwrap v0.0.10/go.mod h1:idzQYMrMT4IcgnfRb7X/17eYr8NeDF7BuM9h66oTc90=
+github.com/arran4/go-pattern v0.0.7 h1:2U+njWt4lIsKap23qDGLlanTZCkK29+MjRy9dO1pP20=
+github.com/arran4/go-pattern v0.0.7/go.mod h1:PnWvyyVamcnqekrZmP/8/JyTX9ggT0LSQZ7ONn+CtaE=
+github.com/arran4/golang-wordwrap v0.1.0 h1:SOEJbU8hujIORhDnUTZz0RbB50KP8uhBGc2nmG9r15o=
+github.com/arran4/golang-wordwrap v0.1.0/go.mod h1:4Z3uU86nslr0omUA8Qo1AlsZHiCCZxbeX87dfrFT9+0=
 github.com/benoitkugler/pstokenizer v1.0.0/go.mod h1:l1G2Voirz0q/jj0TQfabNxVsa8HZXh/VMxFSRALWTiE=
 github.com/benoitkugler/textlayout v0.3.2 h1:Y/LTkwpQ9G0Fia9yhPmZA9IR5AnE8Cq30j3C+Gx5/IE=
 github.com/benoitkugler/textlayout v0.3.2/go.mod h1:o+1hFV+JSHBC9qNLIuwVoLedERU7sBPgEFcuSgfvi/w=

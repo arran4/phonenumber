@@ -39,11 +39,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 	s := phonenumber.Convert(*text, phonenumber.WithIgnoreSpace(), phonenumber.WithDotPauses())
 	_, _ = fmt.Fprintf(stdout, "'%s'\n", s)
 
-	gr, err := util.OpenFont("goregular")
+	grf, err := util.GetFace("goregular", *fontsize, 180)
 	if err != nil {
-		return fmt.Errorf("loading font: %w", err)
+		return fmt.Errorf("loading font face: %w", err)
 	}
-	grf := util.GetFontFace(*fontsize, 180, gr)
+	defer func() { _ = grf.Close() }()
 
 	if err := phonenumber.DrawPhoneWithText(s, *fn, grf); err != nil {
 		return fmt.Errorf("drawing phone: %w", err)

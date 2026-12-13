@@ -100,13 +100,12 @@ func (m *AppModel) Generate() error {
 
 	size, _ := strconv.Atoi(m.FontSizeText)
 
-	gr, err := util.OpenFont("goregular")
+	grf, err := util.GetFace("goregular", float64(size), 180)
 	if err != nil {
-		m.Error = fmt.Errorf("error loading font: %v", err)
+		m.Error = fmt.Errorf("error loading font face: %w", err)
 		return m.Error
 	}
-
-	grf := util.GetFontFace(float64(size), 180, gr)
+	defer func() { _ = grf.Close() }()
 
 	if err := phonenumber.DrawPhoneWithText(m.Result, m.Filename, grf); err != nil {
 		m.Error = fmt.Errorf("error drawing image: %v", err)

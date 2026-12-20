@@ -1,17 +1,120 @@
+Pull Packager distribution profiles. See doc/packaging.md for the verified release matrix.
 -- config.json --
 {
+  "description": "Nokia keypad simulator and multi-tap encoding generator",
   "license": "GPL-3.0-only",
+  "profiles": {
+    "cli": { "binary": "drawphonecli" },
+    "linux-desktop": { "binary": "drawphonegui" }
+  },
   "targets": {
-    "cask": {},
-    "arch": {},
-    "nix": {},
-    "ebuild-binary": {
-      "category": "media-gfx"
+    "cask-binary": {
+      "extends": "cli",
+      "platform-assets": {
+        "macos/x86_64": "phonenumber_*_darwin_amd64.tar.gz",
+        "macos/aarch64": "phonenumber_*_darwin_arm64.tar.gz"
+      }
     },
-    "flatpak": {
-      "id": "io.github.arran4.Phonenumber"
+    "arch-binary": {
+      "extends": "cli",
+      "platform-assets": {
+        "linux/x86_64": "phonenumber_*_linux_amd64.tar.gz",
+        "linux/aarch64": "phonenumber_*_linux_arm64.tar.gz"
+      }
+    },
+    "nix-binary": {
+      "extends": "cli",
+      "platform-assets": {
+        "linux/x86_64": "phonenumber_*_linux_amd64.tar.gz",
+        "linux/aarch64": "phonenumber_*_linux_arm64.tar.gz"
+      }
+    },
+    "ebuild-binary": {
+      "extends": "cli",
+      "category": "media-gfx",
+      "arm-variant": "ignore"
+    },
+    "flatpak-binary": {
+      "extends": "linux-desktop",
+      "id": "io.github.arran4.Phonenumber",
+      "branch": "stable",
+      "flatpak-assets": { "x86_64": "phonenumber_*_linux_amd64.tar.gz" }
     }
   }
 }
--- adoption-blockers.txt --
-Discover drawphonecli and GUI application details from GoReleaser and local files; verify GUI binary and runtime, desktop entry, icon, AppStream metadata and Flatpak manifest/install. Select ARM variant without guessing; wire draft release and tap handover.
+-- flatpak-binary/manifest.json.yaml.tmpl --
+app-id: io.github.arran4.Phonenumber
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+command: drawphonegui
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --filesystem=xdg-pictures
+modules:
+  - name: phonenumber
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 drawphonegui /app/bin/drawphonegui
+      - install -Dm644 io.github.arran4.Phonenumber.desktop /app/share/applications/io.github.arran4.Phonenumber.desktop
+      - install -Dm644 io.github.arran4.Phonenumber.metainfo.xml /app/share/metainfo/io.github.arran4.Phonenumber.metainfo.xml
+      - install -Dm644 io.github.arran4.Phonenumber.svg /app/share/icons/hicolor/scalable/apps/io.github.arran4.Phonenumber.svg
+      - install -Dm644 LICENSE /app/share/licenses/phonenumber/LICENSE
+    sources:
+      - type: archive
+        url: {{ json .Asset.URL }}
+        sha256: {{ json .Asset.SHA256 }}
+        strip-components: 0
+        only-arches: [x86_64]
+      - type: inline
+        dest-filename: io.github.arran4.Phonenumber.desktop
+        contents: {{ file "flatpak-binary/app.desktop" | json }}
+      - type: inline
+        dest-filename: io.github.arran4.Phonenumber.metainfo.xml
+        contents: {{ renderFile "flatpak-binary/app.metainfo.xml.tmpl" | json }}
+      - type: inline
+        dest-filename: io.github.arran4.Phonenumber.svg
+        contents: {{ file "flatpak-binary/app.svg" | json }}
+-- flatpak-binary/app.desktop --
+[Desktop Entry]
+Type=Application
+Name=PhoneNumber
+Comment=Generate an image from classic mobile phone keypad input
+Exec=drawphonegui
+Icon=io.github.arran4.Phonenumber
+Categories=Graphics;
+Keywords=keypad;multitap;phone;
+Terminal=false
+-- flatpak-binary/app.metainfo.xml.tmpl --
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.arran4.Phonenumber</id>
+  <name>PhoneNumber</name>
+  <summary>Turn text into classic mobile phone keypad sequences</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.arran4">
+    <name>Arran Ubels</name>
+  </developer>
+  <description>
+    <p>See how a message would be typed on a classic mobile phone keypad. Enter some text, then save the resulting keypad sequence as a phone screen PNG.</p>
+  </description>
+  <launchable type="desktop-id">io.github.arran4.Phonenumber.desktop</launchable>
+  <url type="homepage">https://github.com/arran4/phonenumber</url>
+  <url type="bugtracker">https://github.com/arran4/phonenumber/issues</url>
+  <releases><release version="{{ .Version }}" date="{{ .ReleaseDate }}"/></releases>
+  <content_rating type="oars-1.1"/>
+</component>
+-- flatpak-binary/app.svg --
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="32" y="8" width="64" height="112" rx="14" fill="#243446"/>
+  <rect x="42" y="20" width="44" height="31" rx="4" fill="#bde391"/>
+  <path d="M48 59h32" stroke="#8fa9bd" stroke-width="4" stroke-linecap="round"/>
+  <g fill="#f1f6f8">
+    <circle cx="49" cy="72" r="4"/><circle cx="64" cy="72" r="4"/><circle cx="79" cy="72" r="4"/>
+    <circle cx="49" cy="85" r="4"/><circle cx="64" cy="85" r="4"/><circle cx="79" cy="85" r="4"/>
+    <circle cx="49" cy="98" r="4"/><circle cx="64" cy="98" r="4"/><circle cx="79" cy="98" r="4"/>
+  </g>
+</svg>

@@ -6,10 +6,10 @@ toolchain go1.27.4
 
 require (
 	bitbucket.org/rj/goey v0.9.1-0.20220128211443-c35bd7e91150
-	github.com/arran4/golang-wordwrap v0.0.10
+	github.com/arran4/golang-wordwrap v0.1.0
 	github.com/google/go-cmp v0.7.0
 	github.com/tdewolff/canvas v0.0.0-20260923214215-09804640d00c
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 )
 
 require (
@@ -38,8 +38,8 @@ require (
 	github.com/yuin/goldmark v1.8.7 // indirect
 	gitlab.com/stone.code/assert v1.1.4 // indirect
 	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	gonum.org/v1/plot v0.17.0 // indirect
 	modernc.org/knuth v0.6.0 // indirect
 	modernc.org/token v1.1.0 // indirect

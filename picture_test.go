@@ -26,11 +26,11 @@ import (
 )
 
 func TestDrawPhoneWithText(t *testing.T) {
-	gr, err := util.OpenFont("goregular")
+	fce, err := util.GetFace("goregular", 12, 180)
 	if err != nil {
-		t.Fatalf("failed to open font: %v", err)
+		t.Fatalf("failed to create font face: %v", err)
 	}
-	fce := util.GetFontFace(12, 180, gr)
+	t.Cleanup(func() { _ = fce.Close() })
 
 	t.Run("success cases", func(t *testing.T) {
 		tempDir := t.TempDir()

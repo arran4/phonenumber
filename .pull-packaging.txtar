@@ -12,7 +12,9 @@ Pull Packager distribution profiles. See doc/packaging.md for the verified relea
       "extends": "cli",
       "platform-assets": {
         "macos/x86_64": "phonenumber_*_darwin_amd64.tar.gz",
-        "macos/aarch64": "phonenumber_*_darwin_arm64.tar.gz"
+        "macos/aarch64": "phonenumber_*_darwin_arm64.tar.gz",
+        "linux/x86_64": "phonenumber_*_linux_amd64.tar.gz",
+        "linux/aarch64": "phonenumber_*_linux_arm64.tar.gz"
       }
     },
     "arch-binary": {

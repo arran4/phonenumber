@@ -15,6 +15,9 @@ for recipe in phonenumber-cask.rb phonenumber-PKGBUILD phonenumber.nix; do
         exit 1
     fi
 done
+for platform in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
+    grep -q "_${platform}.tar.gz" "$candidate/phonenumber-cask.rb"
+done
 shopt -s nullglob
 ebuilds=("$candidate"/phonenumber-bin-*.ebuild)
 (("${#ebuilds[@]}" == 1))

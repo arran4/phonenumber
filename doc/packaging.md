@@ -4,7 +4,7 @@ GoReleaser remains responsible for application binaries. Pull Packager generates
 
 | Candidate | Command | Verified upstream archive selection |
 | --- | --- | --- |
-| Homebrew cask | `drawphonecli` | macOS amd64 and arm64 |
+| Homebrew cask | `drawphonecli` | macOS and Linux, amd64 and arm64 (same as the legacy cask) |
 | Arch and Nix | `drawphonecli` | Linux amd64 and arm64 |
 | Gentoo binary ebuild | `drawphonecli` | Linux amd64 and arm64; ARM32 deliberately omitted |
 | Flatpak | `drawphonegui` | Linux amd64 only; GTK 3 from the GNOME runtime |

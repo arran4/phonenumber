@@ -26,9 +26,11 @@ tmp=$(mktemp -d)
 tap=phonenumber-ci/smoke
 cask="$tap/phonenumber"
 tapped=false
+trusted=false
 install_attempted=false
 cleanup() {
     if "$install_attempted"; then brew uninstall --cask "$cask" >/dev/null 2>&1 || true; fi
+    if "$trusted"; then brew untrust --cask "$cask" >/dev/null 2>&1 || true; fi
     if "$tapped"; then brew untap "$tap" >/dev/null 2>&1 || true; fi
     rm -rf "$tmp"
 }
@@ -67,6 +69,10 @@ git -C "$tmp/homebrew-smoke" add Casks/phonenumber.rb
 git -C "$tmp/homebrew-smoke" -c user.name='PhoneNumber Smoke' -c user.email='smoke@example.invalid' commit -qm 'Stage exact candidate cask'
 brew tap "$tap" "file://$tmp/homebrew-smoke"
 tapped=true
+# Homebrew 7 requires explicit trust for third-party casks. Trust only this
+# generated cask, in the disposable runner; never disable the trust check.
+brew trust --cask "$cask"
+trusted=true
 
 brew fetch --cask "$cask"
 archive=$(brew --cache --cask "$cask")

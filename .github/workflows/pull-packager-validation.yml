@@ -71,7 +71,7 @@ jobs:
             archive: linux_arm64
           - runner: macos-15-intel
             archive: darwin_amd64
-          - runner: macos-15
+          - runner: macos-26
             archive: darwin_arm64
     steps:
       - uses: actions/checkout@v7

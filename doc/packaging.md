@@ -13,7 +13,7 @@ The v1.0.16 Linux amd64 archive contains both commands. The Linux arm64, armv6 a
 
 The published Linux GUI was launched in GTK 3 under Xvfb. Its default “Hello how are you?” input (font size 12) produced a 552×626 PNG that matched the released CLI output pixel for pixel. The Flatpak launcher uses the same amd64 executable. Native Flatpak build and install are separate checks: the pull request check runs them on a disposable runner. For later manual rechecks, select `native_flatpak` in **Pull Packager candidate verification**. Flatpak exposes the Pictures directory for saving PNGs and does not receive network or access to the whole home directory.
 
-The pull request workflow stages recipes and an index as a CI artifact. It cannot upload release assets, alter the tap, or start receivers. It defaults to v1.0.16 for reproducibility; supply a different existing test release through workflow dispatch.
+The pull request workflow stages recipes and an index as a CI artifact. It cannot upload release assets, alter the tap, or start receivers. The Homebrew smoke matrix installs the generated cask from a disposable local tap on Linux and macOS, amd64 and arm64. It checks the released archive digest against the installed CLI, then runs a text-to-PNG fixture. It defaults to v1.0.16 for reproducibility; supply a different existing test release through workflow dispatch.
 
 ## Before enabling publication
 

@@ -56,3 +56,32 @@ jobs:
           trap cleanup EXIT
           timeout 30 xdotool search --sync --onlyvisible --name 'Generate Nokia Phonenumbers'
           BASH
+  homebrew:
+    name: Homebrew native smoke (${{ matrix.archive }})
+    needs: candidate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            archive: linux_amd64
+          - runner: ubuntu-24.04-arm
+            archive: linux_arm64
+          - runner: macos-15-intel
+            archive: darwin_amd64
+          - runner: macos-15
+            archive: darwin_arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: phonenumber-packaging-candidate
+          path: candidate
+      - name: Fetch, install and run the candidate cask
+        env:
+          EXPECTED_ARCHIVE: ${{ matrix.archive }}
+        run: bash scripts/smoke_packaging_homebrew.sh candidate/phonenumber-cask.rb "$EXPECTED_ARCHIVE"

@@ -15,9 +15,31 @@ The published Linux GUI was launched in GTK 3 under Xvfb. Its default “Hello h
 
 The pull request workflow stages recipes and an index as a CI artifact. It cannot upload release assets, alter the tap, or start receivers. The Homebrew smoke matrix installs the generated cask from a disposable local tap on Linux and macOS, amd64 and arm64. It checks the released archive digest against the installed CLI, then runs a text-to-PNG fixture. It defaults to v1.0.16 for reproducibility; supply a different existing test release through workflow dispatch.
 
-## Before enabling publication
+## Release and Homebrew handover
 
-1. Verify candidate generation and native installation on the supported targets. For Flatpak, also launch from the desktop entry and export a fixture PNG into Pictures.
-2. In one cutover, stop GoReleaser's legacy Homebrew cask publisher. Keep GoReleaser building native files into a **draft** GitHub release; wait for the Linux and Windows uploads to succeed before running Pull Packager.
-3. Run Pull Packager with its upload option against that draft (the package index is uploaded last). Require the index before publishing the draft. Only then allow receivers to process that tagged release. Do not re-enable the legacy tap publisher while the Pull Packager tap receiver handles this app.
-4. Confirm the next published release and receiver output reference the same tag and that only one writer updates the Homebrew cask. No need to modify the existing v1.0.16 release for this cutover.
+The producer keeps Linux GoReleaser and the native Windows GUI build. For an
+eligible tag, GoReleaser creates a draft, Windows assets are attached to that
+same draft, and CI verifies both checksum manifests. The stable-release job
+attaches the Pull Packager recipes and index, downloads the uploaded files to
+verify the tag, producer, targets and digests, then publishes the draft.
+Pre-releases do not carry stable recipes; snapshot builds and already
+published tags are not modified. If an indexed draft is retried, it is
+verified in place rather than rebuilding archives already named by recipes. The direct GoReleaser tap writer is removed.
+
+Release verification is exercised without publishing:
+`bash scripts/test_release_assets.sh` rejects a missing Windows GUI archive,
+missing or stale index, wrong producer, missing target, duplicate entry and
+corrupt asset. The candidate workflow stays read-only and ships no release.
+
+After the first coordinated stable release, verify its public index before
+registering `arran4/phonenumber` in the Homebrew tap's trusted sources. Check
+the staged `Casks/phonenumber.rb` matches the new release and the four tested
+routes before accepting the receiver update. Other receiver registrations
+are separate changes. The tap may remain one version behind during that
+brief handover; don't re-enable the legacy writer. No v1.0.16 backfill.
+
+If a job fails before publication, leave the draft unpublished. Retry after
+diagnosis. If the draft contains recipe files from an interrupted upload but
+no index, inspect and remove only the incomplete generated assets from that
+draft before retrying, leaving native checksums and archives intact. Do not
+delete a published release to recover a draft.

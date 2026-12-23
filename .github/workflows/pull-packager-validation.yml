@@ -1,0 +1,89 @@
+name: Pull Packager candidate verification
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing GitHub release tag to verify
+        type: string
+        required: true
+        default: v1.0.16
+      native_flatpak:
+        description: Build and install the Flatpak on a disposable runner
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Exercise release asset verification without publishing
+        run: bash scripts/test_release_assets.sh
+      - name: Generate candidate without publishing
+        uses: arran4/pull-packager@v0.1.15
+        with:
+          mode: release
+          tag: ${{ inputs.release_tag || 'v1.0.16' }}
+          output: candidate
+          upload: 'false'
+      - name: Validate candidate and desktop integration
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils appstream
+          bash scripts/check_packaging_candidate.sh candidate
+      - name: Keep recipes and package index for review
+        uses: actions/upload-artifact@v7
+        with:
+          name: phonenumber-packaging-candidate
+          path: candidate/
+          if-no-files-found: error
+      - name: Verify native Flatpak install
+        if: ${{ github.event_name == 'pull_request' || inputs.native_flatpak }}
+        run: |
+          sudo apt-get install -y flatpak flatpak-builder xvfb xdotool xauth
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install --default-branch=stable --install-deps-from=flathub --disable-rofiles-fuse --force-clean build-flatpak candidate/io.github.arran4.Phonenumber-flatpak-manifest.json
+          flatpak info --user io.github.arran4.Phonenumber stable
+          dbus-run-session -- xvfb-run -a bash -eu -s <<'BASH'
+          flatpak run --branch=stable io.github.arran4.Phonenumber &
+          gui=$!
+          cleanup() {
+            flatpak kill io.github.arran4.Phonenumber 2>/dev/null || true
+            kill "$gui" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          timeout 30 xdotool search --sync --onlyvisible --name 'Generate Nokia Phonenumbers'
+          BASH
+  homebrew:
+    name: Homebrew native smoke (${{ matrix.archive }})
+    needs: candidate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            archive: linux_amd64
+          - runner: ubuntu-24.04-arm
+            archive: linux_arm64
+          - runner: macos-15-intel
+            archive: darwin_amd64
+          - runner: macos-26
+            archive: darwin_arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: phonenumber-packaging-candidate
+          path: candidate
+      - name: Fetch, install and run the candidate cask
+        env:
+          EXPECTED_ARCHIVE: ${{ matrix.archive }}
+        run: bash scripts/smoke_packaging_homebrew.sh candidate/phonenumber-cask.rb "$EXPECTED_ARCHIVE"

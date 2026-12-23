@@ -66,17 +66,7 @@ nfpms:
     section: default
     priority: extra
 
-homebrew_casks:
-  -
-    binaries:
-      - drawphonecli
-    description: Nokia keypad simulator and multi-tap encoding generator
-    homepage: https://github.com/arran4/phonenumber
-    repository:
-      owner: arran4
-      name: homebrew-tap
-      branch: "{{.ProjectName}}-{{.Version}}"
-      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
-      pull_request:
-        enabled: true
-        draft: false
+# The release workflow publishes only after all native assets and the stable
+# Pull Packager index have been verified.
+release:
+  draft: true

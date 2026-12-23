@@ -59,8 +59,8 @@ on:
     - cron: '41 2 * * *'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ (github.ref_type == 'tag' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && format('phonenumber-release-{0}', github.ref) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: read
@@ -456,15 +456,57 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      release_mode: ${{ steps.release.outputs.mode }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: Determine snapshot mode
+        id: snapshot
+        shell: bash
+        run: |
+          ./scripts/ci_snapshot.sh \
+            "${{ github.event_name }}" \
+            "${{ inputs.snapshot_mode }}" \
+            "${{ needs.release-context.outputs.release_tag }}" \
+            "${{ github.ref }}" >> "$GITHUB_OUTPUT"
+      - name: Protect existing published releases
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-context.outputs.release_tag }}
+          SNAPSHOT: ${{ steps.snapshot.outputs.is_snapshot }}
+        run: |
+          set -euo pipefail
+          test "$TAG" = "$GITHUB_REF_NAME"
+          if [[ "$SNAPSHOT" == true ]]; then
+            echo 'mode=snapshot' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "Not an eligible release tag: $TAG" >&2
+            exit 1
+          fi
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          exists=$(jq -r --arg tag "$TAG" 'any(.[][]; .tag_name == $tag and .draft == false)' <<< "$releases")
+          indexed_draft=$(jq -r --arg tag "$TAG" 'any(.[][]; .tag_name == $tag and .draft == true and any(.assets[]; .name == "pull-packager-index.json"))' <<< "$releases")
+          if [[ "$exists" == true ]]; then
+            echo "Already published: $TAG. No changes made."
+            echo 'mode=existing' >> "$GITHUB_OUTPUT"
+          elif [[ "$indexed_draft" == true ]]; then
+            # Rebuilding now could change archives already referenced by recipes.
+            echo 'mode=resume-indexed' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mode=draft' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-go@v7
+        if: steps.release.outputs.mode == 'draft' || steps.release.outputs.mode == 'snapshot'
         with:
           go-version-file: go.mod
       - name: Cache-Go
+        if: steps.release.outputs.mode == 'draft' || steps.release.outputs.mode == 'snapshot'
         uses: actions/cache@v6
         with:
           path: |
@@ -475,17 +517,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
       - name: sys Deps
+        if: steps.release.outputs.mode == 'draft' || steps.release.outputs.mode == 'snapshot'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev build-essential
-      - name: Determine snapshot mode
-        id: snapshot
-        shell: bash
-        run: |
-          ./scripts/ci_snapshot.sh \
-            "${{ github.event_name }}" \
-            "${{ inputs.snapshot_mode }}" \
-            "${{ needs.release-context.outputs.release_tag }}" \
-            "${{ github.ref }}" >> "$GITHUB_OUTPUT"
       - name: Run GoReleaser
+        if: steps.release.outputs.mode == 'draft' || steps.release.outputs.mode == 'snapshot'
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
@@ -495,16 +530,17 @@ jobs:
             ${{ steps.snapshot.outputs.is_snapshot == 'true' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ needs.release-context.outputs.release_tag }}
 
   goreleaser-windows:
     name: GoReleaser (Windows)
     needs: [route, discover, release-context, goreleaser-linux]
-    if: ${{ !failure() && !cancelled() && needs.route.outputs.run_release == 'true' && needs.discover.outputs.has_goreleaser == 'true' && startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ !failure() && !cancelled() && needs.route.outputs.run_release == 'true' && needs.discover.outputs.has_goreleaser == 'true' && (needs.goreleaser-linux.outputs.release_mode == 'draft' || needs.goreleaser-linux.outputs.release_mode == 'snapshot') }}
     runs-on: windows-latest
     permissions:
       contents: write
+    outputs:
+      windows_upload: ${{ steps.windows_upload.outputs.windows_upload }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -541,14 +577,79 @@ jobs:
             --snapshot
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ needs.release-context.outputs.release_tag }}
-      - name: Upload Windows artifacts
-        if: ${{ steps.windows_upload.outputs.windows_upload == 'true' }}
+      - name: Upload Windows artifacts to the draft
+        if: ${{ needs.goreleaser-linux.outputs.release_mode == 'draft' && steps.windows_upload.outputs.windows_upload == 'true' }}
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-context.outputs.release_tag }}
         run: |
           set -euo pipefail
-          TAG="${{ needs.release-context.outputs.release_tag }}"
+          state=$(gh release view "$TAG" --json isDraft,tagName)
+          jq -e --arg tag "$TAG" '.isDraft == true and .tagName == $tag' <<< "$state" >/dev/null
           gh release upload "$TAG" dist/*.zip dist/checksums-win.txt --clobber
+
+  finalize-release:
+    name: Verify and publish release draft
+    needs: [release-context, goreleaser-linux, goreleaser-windows]
+    if: |
+      !failure() && !cancelled() &&
+      (needs.goreleaser-linux.outputs.release_mode == 'resume-indexed' ||
+        (needs.goreleaser-linux.outputs.release_mode == 'draft' &&
+          needs.goreleaser-windows.result == 'success' &&
+          needs.goreleaser-windows.outputs.windows_upload == 'true'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release-context.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify draft and native assets before attaching recipes
+        id: draft
+        run: |
+          set -euo pipefail
+          test "$TAG" = "$GITHUB_REF_NAME"
+          draft=$(gh release view "$TAG" --json isDraft,tagName)
+          jq -e --arg tag "$TAG" '.isDraft == true and .tagName == $tag' <<< "$draft" >/dev/null
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          gh release download "$TAG" --pattern '*' --dir "$dir"
+          bash scripts/verify_release_assets.sh "$dir" "$TAG" "$GITHUB_REPOSITORY" native
+          stable=false
+          attach=false
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            stable=true
+            if [[ ! -f "$dir/pull-packager-index.json" ]]; then attach=true; fi
+          fi
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+          echo "attach=$attach" >> "$GITHUB_OUTPUT"
+      - name: Attach stable package definitions
+        if: steps.draft.outputs.attach == 'true'
+        uses: arran4/pull-packager@v0.1.15
+        with:
+          mode: release
+          tag: ${{ env.TAG }}
+          upload: 'true'
+      - name: Verify uploaded assets and publish draft
+        env:
+          STABLE: ${{ steps.draft.outputs.stable }}
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          gh release download "$TAG" --pattern '*' --dir "$dir"
+          mode=native
+          if [[ "$STABLE" == true ]]; then mode=indexed; fi
+          bash scripts/verify_release_assets.sh "$dir" "$TAG" "$GITHUB_REPOSITORY" "$mode"
+          state=$(gh release view "$TAG" --json isDraft,tagName)
+          jq -e --arg tag "$TAG" '.isDraft == true and .tagName == $tag' <<< "$state" >/dev/null
+          if [[ "$STABLE" == true ]]; then
+            gh release edit "$TAG" --draft=false
+          else
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          fi

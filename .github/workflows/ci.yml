@@ -630,7 +630,7 @@ jobs:
           echo "attach=$attach" >> "$GITHUB_OUTPUT"
       - name: Attach stable package definitions
         if: steps.draft.outputs.attach == 'true'
-        uses: arran4/pull-packager@v0.1.15
+        uses: arran4/pull-packager@v0.1.18
         with:
           mode: release
           tag: ${{ env.TAG }}

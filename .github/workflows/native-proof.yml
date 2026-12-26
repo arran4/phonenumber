@@ -1,0 +1,200 @@
+name: Temporary native multi-config verification (do not merge)
+on:
+  push:
+    branches: [proof/native-multiconfig-20261226]
+permissions:
+  contents: read
+env:
+  PROOF_SHA: d72e6ee55cdba309c278385008402e367f9085b6
+  PROOF_TAG: v1.0.17-proof.0
+jobs:
+  native-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            id: linux
+            checksum: checksums.txt
+            config: .goreleaser-linux.yml
+            arguments: --skip=publish
+          - os: windows-latest
+            id: windows
+            checksum: checksums-win.txt
+            config: .goreleaser-windows.yml
+            arguments: --snapshot
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PROOF_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Establish local-only tag at original source (never push)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$PROOF_SHA"
+          git tag "$PROOF_TAG" "$PROOF_SHA"
+          test "$(git rev-list -n1 "$PROOF_TAG")" = "$PROOF_SHA"
+      - name: Linux GUI build dependencies
+        if: matrix.id == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev build-essential
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean -f ${{ matrix.config }} ${{ matrix.arguments }}
+        env:
+          GORELEASER_CURRENT_TAG: ${{ env.PROOF_TAG }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Retain original metadata, manifest and verified actual package bytes
+        shell: bash
+        env:
+          CHECKSUM: ${{ matrix.checksum }}
+        run: |
+          set -euxo pipefail
+          python - <<'PY'
+          import hashlib, pathlib, shutil, os, json
+          root=pathlib.Path("dist")
+          dst=pathlib.Path("proof")
+          dst.mkdir()
+          manifest=os.environ["CHECKSUM"]
+          for file in ("metadata.json","artifacts.json",manifest):
+              shutil.copy2(root/file,dst/file)
+          print(json.loads((dst/"metadata.json").read_text()))
+          names=set()
+          for line in (root/manifest).read_text().splitlines():
+              digest,name=line.split()
+              assert pathlib.Path(name).name == name and name not in names
+              names.add(name)
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest, name
+              shutil.copy2(root/name,dst/name)
+              print(name,digest)
+          assert names
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-proof-${{ matrix.id }}
+          path: proof/
+          if-no-files-found: error
+          retention-days: 2
+  verify:
+    needs: native-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PROOF_SHA }}
+          path: phone
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: arran4/pull-packager
+          ref: f70091b2a02442ca3032089f8a022426e5fb4930
+          path: pp
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: pp/go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-proof-linux
+          path: proof/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-proof-windows
+          path: proof/windows
+      - name: Verify actual archive contents
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python - <<'PY'
+          import pathlib,tarfile,zipfile,os
+          version=os.environ["PROOF_TAG"][1:]
+          root=pathlib.Path("proof")
+          with tarfile.open(root/"linux"/f"phonenumber_{version}_linux_amd64.tar.gz") as a:
+              names={pathlib.Path(n).name for n in a.getnames()}
+              assert {"drawphonegui","drawphonecli"} <= names,names
+          with zipfile.ZipFile(root/"linux"/f"phonenumber_{version}_windows_amd64.zip") as a:
+              names={pathlib.Path(n).name for n in a.namelist()}
+              assert "drawphonecli.exe" in names and "drawphonegui.exe" not in names,names
+          with zipfile.ZipFile(root/"windows"/f"phonenumberwin_{version}_windows_amd64.zip") as a:
+              names={pathlib.Path(n).name for n in a.namelist()}
+              assert "drawphonegui.exe" in names and "drawphonecli.exe" not in names,names
+          PY
+      - name: Run exact Pull Packager verifier against actual build bytes through a disposable filesystem supplier
+        working-directory: pp
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > native_phone_proof_test.go <<'GO'
+          package pullpackager
+
+          import (
+            "context"
+            "encoding/json"
+            "fmt"
+            "io"
+            "io/fs"
+            "os"
+            "path/filepath"
+            "testing"
+          )
+
+          type nativePhoneProof struct {
+            tag, sha string
+            plan []byte
+            paths map[string]string
+          }
+          func (s nativePhoneProof) Release(context.Context,string,string)(ReleaseInfo,error){
+            r:=ReleaseInfo{Tag:s.tag,Draft:true,TargetCommitish:s.sha}
+            for n:=range s.paths {r.Assets=append(r.Assets,Asset{Name:n})}
+            return r,nil
+          }
+          func(s nativePhoneProof) ResolveSourceRef(_ context.Context,_,ref string)(string,error){
+            if ref!=s.sha{return "",fmt.Errorf("wrong source ref")}
+            return s.sha,nil
+          }
+          func(s nativePhoneProof) ReleaseTagCommit(_ context.Context,_,tag string)(string,error){
+            if tag!=s.tag{return "",fs.ErrNotExist}; return s.sha,nil
+          }
+          func(s nativePhoneProof) ReadFile(_ context.Context,_,ref,n string)([]byte,error){
+            if ref!=s.sha{return nil,fmt.Errorf("mutable source ref")}
+            if n=="proof.txtar"{return s.plan,nil}
+            return os.ReadFile(filepath.Join("../phone",n))
+          }
+          func(s nativePhoneProof) Download(_ context.Context,_,tag,n string,w io.Writer)error{
+            if tag!=s.tag{return fmt.Errorf("wrong tag")}
+            p,ok:=s.paths[n];if !ok{return fs.ErrNotExist}
+            f,err:=os.Open(p);if err!=nil{return err};defer f.Close()
+            _,err=io.Copy(w,f);return err
+          }
+          func TestNativePhoneNumberProof(t *testing.T){
+            plan:=ReleaseVerification{Invocations:[]ReleaseInvocation{
+              {ID:"linux",Config:".goreleaser-linux.yml",Project:"phonenumber",Checksum:"checksums.txt",RunnerOS:"linux",RequiredAssets:[]string{
+                "phonenumber_{version}_linux_amd64.tar.gz","phonenumber_{version}_linux_arm64.tar.gz","phonenumber_{version}_linux_armv6.tar.gz","phonenumber_{version}_linux_armv7.tar.gz","phonenumber_{version}_darwin_amd64.tar.gz","phonenumber_{version}_darwin_arm64.tar.gz","phonenumber_{version}_windows_amd64.zip","phonenumber_{version}_windows_arm64.zip",
+              }},
+              {ID:"windows",Config:".goreleaser-windows.yml",Project:"phonenumberwin",Checksum:"checksums-win.txt",RunnerOS:"windows",RequiredAssets:[]string{"phonenumberwin_{version}_windows_amd64.zip"}},
+            }}
+            data,err:=json.Marshal(plan);if err!=nil{t.Fatal(err)}
+            src:=nativePhoneProof{tag:os.Getenv("PROOF_TAG"),sha:os.Getenv("PROOF_SHA"),plan:append([]byte("-- release-verification.json --\n"),data...),paths:map[string]string{}}
+            for _, inv:=range plan.Invocations{
+              dir:=filepath.Join("../proof",inv.ID)
+              entries,err:=os.ReadDir(dir);if err!=nil{t.Fatal(err)}
+              for _,e:=range entries{
+                n:=e.Name()
+                if n=="metadata.json"||n=="artifacts.json"{continue}
+                if e.IsDir(){t.Fatal("unexpected directory",n)}
+                if _,exists:=src.paths[n];exists{t.Fatal("duplicate native asset",n)}
+                src.paths[n]=filepath.Join(dir,n)
+              }
+            }
+            if err:=verifyRelease(context.Background(),src,os.DirFS("../proof"),nil,"arran4/phonenumber","proof.txtar",src.tag,src.sha,false);err!=nil{t.Fatal(err)}
+            t.Logf("Verified %d actual release assets; native metadata, configs and SHA-256 manifest checked. Draft transport is simulated only.",len(src.paths))
+          }
+          GO
+          go test -run '^TestNativePhoneNumberProof$' -count=1 -v .

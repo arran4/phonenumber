@@ -41,7 +41,7 @@ jobs:
           echo "indexed=$indexed" >> "$GITHUB_OUTPUT"
       - name: Generate legacy release candidate without publishing
         if: steps.release.outputs.indexed == 'false'
-        uses: arran4/pull-packager@v0.1.18
+        uses: arran4/pull-packager@v0.1.19
         with:
           mode: release
           tag: ${{ steps.release.outputs.tag }}

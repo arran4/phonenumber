@@ -496,8 +496,9 @@ jobs:
             echo "Already published: $TAG. No changes made."
             echo 'mode=existing' >> "$GITHUB_OUTPUT"
           elif [[ "$indexed_draft" == true ]]; then
-            # Rebuilding now could change archives already referenced by recipes.
-            echo 'mode=resume-indexed' >> "$GITHUB_OUTPUT"
+            # Only the original run has the trusted build and recipe evidence.
+            echo "Indexed draft exists for $TAG. Re-run the failed publication job of its original run; do not rebuild." >&2
+            exit 1
           else
             echo 'mode=draft' >> "$GITHUB_OUTPUT"
           fi
@@ -531,6 +532,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ needs.release-context.outputs.release_tag }}
+      - uses: actions/upload-artifact@v7
+        if: steps.release.outputs.mode == 'draft'
+        with:
+          name: release-evidence-linux
+          path: |
+            dist/metadata.json
+            dist/artifacts.json
+            dist/checksums.txt
+          if-no-files-found: error
+          overwrite: true
 
   goreleaser-windows:
     name: GoReleaser (Windows)
@@ -589,19 +600,30 @@ jobs:
           state=$(gh release view "$TAG" --json isDraft,tagName)
           jq -e --arg tag "$TAG" '.isDraft == true and .tagName == $tag' <<< "$state" >/dev/null
           gh release upload "$TAG" dist/*.zip dist/checksums-win.txt --clobber
+      - uses: actions/upload-artifact@v7
+        if: needs.goreleaser-linux.outputs.release_mode == 'draft' && steps.windows_upload.outputs.windows_upload == 'true'
+        with:
+          name: release-evidence-windows
+          path: |
+            dist/metadata.json
+            dist/artifacts.json
+            dist/checksums-win.txt
+          if-no-files-found: error
+          overwrite: true
 
-  finalize-release:
-    name: Verify and publish release draft
+  prepare-release-candidate:
+    name: Verify native draft and prepare package candidate
     needs: [release-context, goreleaser-linux, goreleaser-windows]
     if: |
       !failure() && !cancelled() &&
-      (needs.goreleaser-linux.outputs.release_mode == 'resume-indexed' ||
-        (needs.goreleaser-linux.outputs.release_mode == 'draft' &&
-          needs.goreleaser-windows.result == 'success' &&
-          needs.goreleaser-windows.outputs.windows_upload == 'true'))
+      needs.goreleaser-linux.outputs.release_mode == 'draft' &&
+      needs.goreleaser-windows.result == 'success' &&
+      needs.goreleaser-windows.outputs.windows_upload == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      stable: ${{ steps.draft.outputs.stable }}
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.release-context.outputs.release_tag }}
@@ -609,43 +631,108 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Verify draft and native assets before attaching recipes
+      - name: Check immutable draft context
         id: draft
         run: |
           set -euo pipefail
           test "$TAG" = "$GITHUB_REF_NAME"
           draft=$(gh release view "$TAG" --json isDraft,tagName)
           jq -e --arg tag "$TAG" '.isDraft == true and .tagName == $tag' <<< "$draft" >/dev/null
-          dir=$(mktemp -d)
-          trap 'rm -rf "$dir"' EXIT
-          gh release download "$TAG" --pattern '*' --dir "$dir"
-          bash scripts/verify_release_assets.sh "$dir" "$TAG" "$GITHUB_REPOSITORY" native
           stable=false
-          attach=false
-          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            stable=true
-            if [[ ! -f "$dir/pull-packager-index.json" ]]; then attach=true; fi
-          fi
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then stable=true; fi
           echo "stable=$stable" >> "$GITHUB_OUTPUT"
-          echo "attach=$attach" >> "$GITHUB_OUTPUT"
-      - name: Attach stable package definitions
-        if: steps.draft.outputs.attach == 'true'
-        uses: arran4/pull-packager@v0.1.18
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-evidence-linux
+          path: evidence/linux
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-evidence-windows
+          path: evidence/windows
+      - name: Verify both native build invocations and draft assets
+        uses: arran4/pull-packager@v0.1.19
+        with:
+          mode: verify-release
+          tag: ${{ env.TAG }}
+          source-ref: ${{ github.sha }}
+      - name: Generate stable package definitions without upload
+        if: steps.draft.outputs.stable == 'true'
+        uses: arran4/pull-packager@v0.1.19
         with:
           mode: release
           tag: ${{ env.TAG }}
-          upload: 'true'
-      - name: Verify uploaded assets and publish draft
-        env:
-          STABLE: ${{ steps.draft.outputs.stable }}
+          source-ref: ${{ github.sha }}
+          upload: 'false'
+      - uses: actions/upload-artifact@v7
+        if: steps.draft.outputs.stable == 'true'
+        with:
+          name: release-candidate
+          path: candidate/
+          if-no-files-found: error
+          overwrite: true
+
+  finalize-release:
+    name: Verify and publish release draft
+    needs: [release-context, prepare-release-candidate]
+    if: ${{ !failure() && !cancelled() && needs.prepare-release-candidate.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release-context.outputs.release_tag }}
+      STABLE: ${{ needs.prepare-release-candidate.outputs.stable }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-evidence-linux
+          path: evidence/linux
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-evidence-windows
+          path: evidence/windows
+      - uses: actions/download-artifact@v8
+        if: env.STABLE == 'true'
+        with:
+          name: release-candidate
+          path: candidate
+      - name: Attach the retained stable candidate
+        if: env.STABLE == 'true'
         run: |
           set -euo pipefail
-          dir=$(mktemp -d)
-          trap 'rm -rf "$dir"' EXIT
-          gh release download "$TAG" --pattern '*' --dir "$dir"
-          mode=native
-          if [[ "$STABLE" == true ]]; then mode=indexed; fi
-          bash scripts/verify_release_assets.sh "$dir" "$TAG" "$GITHUB_REPOSITORY" "$mode"
+          test "$TAG" = "$GITHUB_REF_NAME"
+          draft=$(gh release view "$TAG" --json isDraft,tagName,assets)
+          jq -e --arg tag "$TAG" '.isDraft == true and .tagName == $tag' <<< "$draft" >/dev/null
+          if jq -e 'any(.assets[]; .name == "pull-packager-index.json")' <<< "$draft" >/dev/null; then
+            # A re-run must verify the previously attached index, not replace it.
+            exit 0
+          fi
+          test -s candidate/pull-packager-index.json
+          recipes=()
+          for file in candidate/*; do
+            [[ "$file" == candidate/pull-packager-index.json ]] && continue
+            if ! jq -e --arg name "${file##*/}" 'any(.assets[]; .name == $name)' <<< "$draft" >/dev/null; then
+              recipes+=("$file")
+            fi
+          done
+          if (( ${#recipes[@]} )); then
+            gh release upload "$TAG" "${recipes[@]}"
+          fi
+          gh release upload "$TAG" candidate/pull-packager-index.json
+      - name: Verify all uploaded assets before publication
+        uses: arran4/pull-packager@v0.1.19
+        with:
+          mode: verify-release
+          tag: ${{ env.TAG }}
+          source-ref: ${{ github.sha }}
+          indexed: ${{ env.STABLE }}
+      - name: Publish the verified draft
+        run: |
+          set -euo pipefail
+          test "$TAG" = "$GITHUB_REF_NAME"
           state=$(gh release view "$TAG" --json isDraft,tagName)
           jq -e --arg tag "$TAG" '.isDraft == true and .tagName == $tag' <<< "$state" >/dev/null
           if [[ "$STABLE" == true ]]; then

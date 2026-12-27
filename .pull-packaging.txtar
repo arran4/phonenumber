@@ -120,3 +120,54 @@ Terminal=false
     <circle cx="49" cy="98" r="4"/><circle cx="64" cy="98" r="4"/><circle cx="79" cy="98" r="4"/>
   </g>
 </svg>
+-- release-verification.json --
+{
+  "invocations": [
+    {
+      "id": "linux",
+      "config": ".goreleaser-linux.yml",
+      "project": "phonenumber",
+      "checksum": "checksums.txt",
+      "runner-os": "linux",
+      "required-assets": [
+        "phonenumber_{version}_linux_amd64.tar.gz",
+        "phonenumber_{version}_linux_arm64.tar.gz",
+        "phonenumber_{version}_linux_armv6.tar.gz",
+        "phonenumber_{version}_linux_armv7.tar.gz",
+        "phonenumber_{version}_darwin_amd64.tar.gz",
+        "phonenumber_{version}_darwin_arm64.tar.gz",
+        "phonenumber_{version}_windows_amd64.zip",
+        "phonenumber_{version}_windows_arm64.zip",
+        "phonenumber_{version}_linux_amd64.apk",
+        "phonenumber_{version}_linux_amd64.deb",
+        "phonenumber_{version}_linux_amd64.rpm",
+        "phonenumber_{version}_linux_arm64.apk",
+        "phonenumber_{version}_linux_arm64.deb",
+        "phonenumber_{version}_linux_arm64.rpm",
+        "phonenumber_{version}_linux_armv6.apk",
+        "phonenumber_{version}_linux_armv6.deb",
+        "phonenumber_{version}_linux_armv6.rpm",
+        "phonenumber_{version}_linux_armv7.apk",
+        "phonenumber_{version}_linux_armv7.deb",
+        "phonenumber_{version}_linux_armv7.rpm"
+      ]
+    },
+    {
+      "id": "windows",
+      "config": ".goreleaser-windows.yml",
+      "project": "phonenumberwin",
+      "checksum": "checksums-win.txt",
+      "runner-os": "windows",
+      "required-assets": [
+        "phonenumberwin_{version}_windows_amd64.zip"
+      ]
+    }
+  ],
+  "index-targets": [
+    "arch",
+    "cask",
+    "ebuild",
+    "flatpak",
+    "nix"
+  ]
+}
